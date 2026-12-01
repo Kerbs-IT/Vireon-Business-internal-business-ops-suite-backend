@@ -56,6 +56,46 @@ class ProjectController extends Controller
         }
     }
 
+    public function list(Request $request){
+        try {
+            $user   = Auth::user();
+            $status = $request->query('status');
+            $search = trim((string) $request->query('search', ''));
+
+            // whitelist: anything else (including "all") means no status filter
+            $allowedStatuses = ['active', 'completed', 'on_hold']; // adjust to your real values
+            $status = in_array($status, $allowedStatuses, true) ? $status : null;
+
+            $perPage = min((int) $request->input('per_page', 9), 100);
+            $projects = Projects::with('members')
+                // manager: only their own projects (unchanged)
+                ->when($user->role_id == 2, fn($q) => $q->where('created_by', $user->id))
+                ->when($user->role_id == 3, fn($q) => $q->whereHas('members', fn($m) => $m->where('project_members.user_id', $user->id)))
+                ->when($status, fn($q) => $q->where('status', $status))
+                // grouped, so the OR can't bypass the manager restriction above
+                ->when($search !== '', function ($q) use ($search) {
+                    $term = '%' . addcslashes($search, '%_\\') . '%';
+
+                    $q->where(function ($q) use ($term) {
+                        $q->where('name', 'like', $term)
+                            ->orWhereHas('members', fn($m) => $m
+                                ->where('first_name', 'like', $term)
+                                ->orWhere('last_name', 'like', $term)
+                                ->orWhere('email', 'like', $term));
+                    });
+                })
+                ->when($request->boolean('archived'), fn($q) => $q->onlyTrashed())
+                ->latest()
+                ->orderByDesc('id')   // tiebreaker so pages stay stable
+                ->paginate($perPage);
+
+            return response()->json($projects, 200);
+        } catch (\Throwable $e) {
+            Log::error('projects index failed: ' . $e->getMessage());
+            return response()->json(['message' => 'Unable to get the list of projects.'], 500);
+        }
+    }
+
     /**
      * Store a newly created resource in storage.
      */

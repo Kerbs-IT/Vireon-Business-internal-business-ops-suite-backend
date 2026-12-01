@@ -16,6 +16,7 @@ use App\Http\Controllers\TaskController;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 use Laravel\Prompts\Task;
+use SebastianBergmann\CodeCoverage\Report\Xml\Project;
 
 Route::get('/user', function (Request $request) {
     return $request->user();
@@ -65,20 +66,12 @@ Route::middleware('auth:sanctum')->group(function(){
 
     
         Route::post('/deactivate/{id}',[AuthController::class,'deactivate']);
-
-        Route::get('/employees', [EmployeeController::class, 'index']);
-        Route::get('/employees/options', [EmployeeController::class, 'options']);
-        Route::apiResource('projects',ProjectController::class);
+        
         Route::patch('projects/{id}/restore', [ProjectController::class, 'restore']);
 
-        Route::get('/projects/{project}/tasks', [TaskController::class, 'index']);
-        Route::patch('/tasks/{task}/status', [TaskController::class, 'updateStatus']);
-        Route::apiResource('tasks',TaskController::class);
+        
         // Route::post('/tasks', [TaskController::class, 'store']);
         // Route::delete('/tasks/{id}', [TaskController::class, 'destroy']);
-
-        Route::post('/tasks/{task}/comments', [CommentController::class, 'store']);
-        Route::put('/comments/{comment}', [CommentController::class, 'update']);
 
         Route::put('/leave-requests/{leave_requests}/approve', [LeaveRequestController::class, 'approve']);
         Route::put('/leave-requests/{leave_requests}/reject', [LeaveRequestController::class, 'reject']);
@@ -102,6 +95,19 @@ Route::middleware('auth:sanctum')->group(function(){
         // activities log
         Route::get('activities', [ActivityController::class, 'index']);
         Route::get('dashboard', [DashboardController::class, 'index']);
+
+        // list of view endpoint for the normal employees
+        // project
+        Route::get('/projects/lists', [ProjectController::class, 'list']);
+        Route::apiResource('projects', ProjectController::class);
+        Route::get('/projects/{project}/tasks', [TaskController::class, 'index']);
+        Route::patch('/tasks/{task}/status', [TaskController::class, 'updateStatus']);
+        Route::apiResource('tasks', TaskController::class);
+        Route::post('/tasks/{task}/comments', [CommentController::class, 'store']);
+        Route::put('/comments/{comment}', [CommentController::class, 'update']);
+        // employees endpoint
+        Route::get('/employees', [EmployeeController::class, 'index']);
+        Route::get('/employees/options', [EmployeeController::class, 'options']);
     });
 
     Route::prefix('report')->middleware(['auth:sanctum', 'can:view-reports'])->group(function () {

@@ -23,14 +23,55 @@ class LeaveRequestController extends Controller
     /**
      * Display a listing of the resource.
      */
-    public function index()
+    public function index(Request $request)
     {
         try {
-            $myLeaveRequest = Leave_requests::with('leave_type')->where('user_id', Auth::user()->id)->get();
+            $status = in_array($request->query('status'), ['pending', 'approved', 'rejected'], true)
+                ? $request->query('status')
+                : null; // "all" or junk -> no filter
 
-            return response()->json(['myRequests' => $myLeaveRequest], 200);
-        } catch (Exception $e) {
-            return response()->json(['message' => $e->getMessage()], 403);
+            $perPage = min((int) $request->input('per_page', 10), 100);
+
+            $myLeaveRequest = Leave_requests::with('leave_type')
+                ->where('user_id', Auth::user()->id)
+                ->when($status, fn($q, $v) => $q->where('status', $v))
+                ->orderByDesc('created_at')
+                ->orderByDesc('id') // tiebreaker so pages stay stable
+                ->paginate($perPage);
+
+            return response()->json($myLeaveRequest, 200);
+        } catch (\Throwable $e) {
+            Log::error('my leave requests failed: ' . $e->getMessage());
+            return response()->json(['message' => 'Unable to load leave requests.'], 500);
+        }
+    }
+
+    public function teamLeaveRequest(Request $request)
+    {
+        try {
+            $user = Auth::user();
+            if ($user->role_id != 1 && $user->role_id != 2) {
+                return response()->json(['message' => 'You are not authorized to view team leave request.'], 403);
+            }
+
+            $perPage = min((int) $request->input('per_page', 10), 100);
+
+            $teamLeaveRequest = Leave_requests::with('user.department', 'leave_type')
+                ->where('status', 'pending')
+                ->when($user->role_id == 2, function ($query) use ($user) {
+                    $query->whereHas('user', function ($q) use ($user) {
+                        $q->where('department_id', $user->department_id);
+                    });
+                })
+                ->where('user_id', '!=', $user->id)
+                ->orderByDesc('created_at')
+                ->orderByDesc('id')
+                ->paginate($perPage);
+
+            return response()->json($teamLeaveRequest, 200);
+        } catch (\Throwable $e) {
+            Log::error('team leave requests failed: ' . $e->getMessage());
+            return response()->json(['message' => 'Unable to load team leave requests.'], 500);
         }
     }
 
@@ -233,29 +274,7 @@ class LeaveRequestController extends Controller
         }
     }
 
-    public function teamLeaveRequest()
-    {
-        try {
-            $user = Auth::user();
-            if ($user->role_id != 1 && $user->role_id != 2) {
-                return response()->json(['message' => 'You are not authorized to view team leave request.'], 403);
-            }
-
-            $teamLeaveRequest = Leave_requests::with('user.department', 'leave_type')
-                ->where('status', 'pending')
-                ->when($user->role_id == 2, function ($query) use ($user) {
-                    $query->whereHas('user', function ($q) use ($user) {
-                        $q->where('department_id', $user->department_id);
-                    });
-                })
-                ->where('user_id', '!=', $user->id)
-                ->get();
-
-            return response()->json($teamLeaveRequest, 200);
-        } catch (Exception $e) {
-            return response()->json(['message' => $e->getMessage()], 403);
-        }
-    }
+    
 
     public function calendar(Request $request)
     {

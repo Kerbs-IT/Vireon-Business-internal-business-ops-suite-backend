@@ -77,7 +77,7 @@ class WeeklySummaryBuilder
             'leave' => [
                 'days_taken_in_period' => $leaveRows->sum('working_days'),
                 'requests_in_period' => $leaveRows,
-                'balance' => app(LeaveBalance::class)->forMonth($user, $today), // reuse your leave_balance logic
+                'balance' => app(LeaveBalance::class)->forYear($user, $today), // reuse your leave_balance logic
             ],
         ];
     }

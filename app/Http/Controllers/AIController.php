@@ -52,9 +52,9 @@ class AIController extends Controller
         }
 
         // Last full Mon-Sun week.
-        $today = now();
-        $start = $today->copy()->subWeek()->startOfWeek();
-        $end   = $start->copy()->endOfWeek();
+        // $today = now();
+        // $start = $today->copy()->subWeek()->startOfWeek();
+        // $end   = $start->copy()->endOfWeek();
 
         $payload = $builder->build($target, $start, $end, $today);
 
