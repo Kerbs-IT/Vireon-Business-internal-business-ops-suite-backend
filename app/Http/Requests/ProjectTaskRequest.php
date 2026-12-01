@@ -37,7 +37,7 @@ class ProjectTaskRequest extends FormRequest
             'assigned_to' => ['required', 'integer', 'exists:users,id'],
             'status'      => ['required', Rule::in(['todo', 'in_progress', 'review', 'done'])],
             'priority'    => ['required', Rule::in(['low', 'medium', 'high'])],
-            'due_date'    => ['nullable', 'date', 'after_or_equal:today'],
+            'due_date' => ['nullable', 'date', $this->isMethod('post') ? 'after_or_equal:today' : null],
         ];
     }
 

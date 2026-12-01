@@ -19,45 +19,75 @@ class EmployeeController extends Controller
     /**
      * Display a listing of the resource.
      */
+
     public function index(Request $request)
     {
         try {
             $user = Auth::user();
+
             $status = in_array($request->query('status'), ['active', 'inactive'], true)
                 ? $request->query('status')
-                : null; // "all" or junk -> no filter
+                : null;
 
-            // only a numeric id counts as a department filter ("all" or junk -> null)
             $departmentParam = $request->query('department');
             $departmentId = ctype_digit((string) $departmentParam) ? (int) $departmentParam : null;
 
-            // manager: always their own department, whatever the client sent
             if ($user->role_id == 2) {
-                $departmentId = $user->department_id;
+                $departmentId = $user->department_id; // managers: own department only
             }
 
             $search = trim((string) $request->query('search', ''));
+            $perPage = min((int) $request->input('per_page', 10), 100);
 
-            $employees = User::with('department', 'role')
-                ->where('role_id', '!=', 1)
-                ->when($departmentId, fn($q) => $q->where('department_id', $departmentId))
-                // grouped, so the ORs can't escape the conditions above
-                ->when($search !== '', function ($q) use ($search) {
-                    $term = '%' . addcslashes($search, '%_\\') . '%';
-
-                    $q->where(function ($q) use ($term) {
-                        $q->where('first_name', 'like', $term)
-                            ->orWhere('last_name', 'like', $term)
-                            ->orWhere('email', 'like', $term)
-                            ->orWhereRaw("CONCAT(first_name, ' ', last_name) like ?", [$term]);
-                    });
-                })
-                ->when($status, fn($q) => $q->where('status', $status))
-                ->get();
-
-            return response()->json(['employees' => $employees]);
+            return response()->json(
+                User::with('department', 'role')
+                    ->where('role_id', '!=', 1)
+                    ->filter([
+                        'department' => $departmentId, // sanitized values, not raw request
+                        'status'     => $status,
+                        'search'     => $search,
+                    ])
+                    ->paginate($perPage)
+            );
         } catch (\Throwable $e) {
             Log::error('employees index failed: ' . $e->getMessage());
+            return response()->json(['message' => 'Unable to load employees.'], 500);
+        }
+    }
+
+    private function resolveFilters(Request $request): array
+    {
+        $user = Auth::user();
+
+        $status = in_array($request->query('status'), ['active', 'inactive'], true)
+            ? $request->query('status')
+            : null;
+
+        $departmentParam = $request->query('department');
+        $departmentId = ctype_digit((string) $departmentParam) ? (int) $departmentParam : null;
+
+        if ($user->role_id == 2) {
+            $departmentId = $user->department_id; // managers: own department only
+        }
+
+        return [
+            'department' => $departmentId,
+            'status'     => $status,
+            'search'     => trim((string) $request->query('search', '')),
+        ];
+    }
+
+    public function options(Request $request)
+    {
+        try {
+            return response()->json(
+                User::where('role_id', '!=', 1)
+                    ->filter($this->resolveFilters($request))
+                    ->orderBy('first_name')
+                    ->get()
+            );
+        } catch (\Throwable $e) {
+            Log::error('employees options failed: ' . $e->getMessage());
             return response()->json(['message' => 'Unable to load employees.'], 500);
         }
     }

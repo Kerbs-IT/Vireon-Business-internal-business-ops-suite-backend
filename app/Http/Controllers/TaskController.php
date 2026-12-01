@@ -10,6 +10,7 @@ use Illuminate\Database\QueryException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Log;
 use Throwable;
 
@@ -98,17 +99,8 @@ class TaskController extends Controller
             $user = $request->user();
 
             // manager: only tasks in projects they created
-            if ($user->role_id == 2 && $task->project->created_by != $user->id) {
-                return response()->json([
-                    'message' => 'You can only edit tasks in projects you created.',
-                ], 403);
-            }
-
-            // employee: no editing
-            if ($user->role_id == 3) {
-                return response()->json([
-                    'message' => 'You are not authorized to edit tasks.',
-                ], 403);
+            if (Gate::denies('update', $task)) {
+                return response()->json(['message' => 'You are not allowed to edit this task.'], 403);
             }
 
             $task->update($request->validated());
@@ -165,9 +157,12 @@ class TaskController extends Controller
     }
 
     // this function is specifically for kanban drag n drop
-
     public function updateStatus(Request $request, Tasks $task)
     {
+        if (Gate::denies('updateStatus', $task)) {
+            return response()->json(['message' => 'You are not allowed to change this task.'], 403);
+        }
+
         $validated = $request->validate([
             'status' => ['required', 'in:todo,in_progress,review,done'],
         ]);

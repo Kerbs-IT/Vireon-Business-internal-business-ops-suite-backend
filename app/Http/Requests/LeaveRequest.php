@@ -39,7 +39,12 @@ class LeaveRequest extends FormRequest
         }
 
         return [
-            'leave_type_id' => ['required', 'integer', 'exists:leave_types,id'],
+             'leave_type_id' => [
+                'required',
+                'integer',
+                Rule::exists('leave_types', 'id')->whereNull('deleted_at'),
+
+            ],
             'start_date'    => $startRules,
             'end_date'      => ['required', 'date', 'after_or_equal:start_date'],
             'reason'        => ['required', 'string', 'max:255'],
