@@ -103,8 +103,8 @@ class QueryLookups
 
     private function leaveBalance(User $user, Carbon $today): array
     {
-        $b = app(LeaveBalance::class)->forMonth($user, $today);
-        return $this->envelope('leave_balance', $user, $today, ['period' => $b['period'], 'period_type' => 'monthly'], $b, 'ok', 1);
+        $b = app(LeaveBalance::class)->forYear($user, $today);
+        return $this->envelope('leave_balance', $user, $today, ['year' => $b['year'], 'period_type' => 'yearly'], $b, 'ok', 1);
     }
 
     private function teamOnLeave(User $user, array $params, Carbon $today): array
@@ -426,6 +426,7 @@ class QueryLookups
         ], 'ok', 1);
     }
 
+    // Paste this over the whole leaveCheck() method in QueryLookups.php
     private function leaveCheck(User $user, array $params, Carbon $today): array
     {
         $start = $this->parseDate($params['start_date'] ?? null);
@@ -455,11 +456,28 @@ class QueryLookups
             );
         }
 
+        // total working days requested
         $workingDays = LeaveBalance::workingDays($start, $end, $start, $end);
-        $balance = Arr::only(
-            app(LeaveBalance::class)->forMonth($user, $start),
-            ['period', 'allowance', 'used', 'remaining', 'pending_days']
+
+        // the part of the request that falls in the start year, because the
+        // balances below are for that year
+        $daysInYear = LeaveBalance::workingDays(
+            $start,
+            $end,
+            $start->copy()->startOfYear(),
+            $start->copy()->endOfYear()
         );
+
+        // one balance per leave type. null allowed/remaining = unlimited
+        $b = app(LeaveBalance::class)->forYear($user, $start);
+        $balances = collect($b['balances'])->map(fn($t) => [
+            'leave_type'     => $t['name'],
+            'allowed'        => $t['allowed'],
+            'remaining'      => $t['remaining'],
+            'pending_days'   => $t['pending_days'],
+            'min_gap_days'   => $t['min_gap_days'],
+            'enough_balance' => $t['remaining'] === null || $daysInYear <= $t['remaining'],
+        ])->values();
 
         $mates = Leave_requests::with('user:id,first_name,last_name')
             ->where('status', 'approved')->where('user_id', '!=', $user->id)
@@ -480,9 +498,10 @@ class QueryLookups
             'end_date'                 => $end->toDateString(),
             'end_weekday'              => $end->format('l'),
             'requested_working_days'   => $workingDays,
-            'balance'                  => $balance,
-            'enough_balance'           => $workingDays <= $balance['remaining'],
+            'balance_year'             => $start->year,
+            'balances'                 => $balances,
             'spans_multiple_months'    => !$start->isSameMonth($end),
+            'spans_multiple_years'     => !$start->isSameYear($end),
             'teammates_on_leave'       => $rows,
             'teammates_on_leave_count' => $total,
         ], 'ok', 1);

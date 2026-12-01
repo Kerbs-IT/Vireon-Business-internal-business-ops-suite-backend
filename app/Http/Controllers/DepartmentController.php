@@ -15,28 +15,45 @@ class DepartmentController extends Controller
     /**
      * Display a listing of the resource.
      */
+    private function visibleDepartments(Request $request)
+    {
+        return Departments::query()
+            ->when($request->user()->role_id == 2, function ($query) use ($request) {
+                $query->where('manager_id', $request->user()->id);
+            });
+    }
+
     public function index(Request $request)
     {
-        //
-        try{
-            $departments = Departments::with('manager')
-            -> withCount(
-                ['users as employee_count' => function($query){
-                    $query ->wherein('role_id',[2,3]);
-                }]
-            ) ->
-            when($request -> user()->role_id == 2, function ($query) use ($request) {
-                $query->where('manager_id', $request->user()->id);
-            })
-            -> when($request->boolean('archived'), fn($q) => $q->onlyTrashed()) 
-            -> get();
+        try {
+            $departments = $this->visibleDepartments($request)
+                ->with('manager')
+                ->withCount(['users as employee_count' => function ($query) {
+                    $query->whereIn('role_id', [2, 3]);
+                }])
+                ->when($request->boolean('archived'), fn($q) => $q->onlyTrashed());
 
-            return response()->json(["departments" => $departments],200);
+            $perPage = min((int) $request->input('per_page', 10), 100);
 
-        }catch(Exception $e){
-            return response() -> json(["message" => $e -> getMessage()],500);
+            return response()->json($departments->paginate($perPage), 200);
+        } catch (\Throwable $e) {
+            Log::error('departments index failed: ' . $e->getMessage());
+            return response()->json(['message' => 'Unable to load departments.'], 500);
         }
-       
+    }
+
+    public function options(Request $request)
+    {
+        try {
+            return response()->json(
+                $this->visibleDepartments($request)
+                    ->orderBy('name')
+                    ->get(),200
+            );
+        } catch (\Throwable $e) {
+            Log::error('departments options failed: ' . $e->getMessage());
+            return response()->json(['message' => 'Unable to load departments.'], 500);
+        }
     }
 
     /**

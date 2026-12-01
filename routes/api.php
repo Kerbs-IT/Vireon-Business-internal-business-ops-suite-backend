@@ -46,8 +46,15 @@ Route::middleware('auth:sanctum')->group(function(){
         
     });
 
+    Route::get('/leave-balances', [LeaveRequestController::class, 'balances']);
+
+    Route::get('/leave-requests/booked', [LeaveRequestController::class, 'booked']);
+
+    Route::apiResource('leave-types', LeaveTypeController::class)->except(['show']);
+
     // admin and manager routes
     Route::middleware('role:admin,manager')->group(function(){
+        Route::get('/departments/options', [DepartmentController::class, 'options']);
         Route::apiResource('departments', DepartmentController::class);
         Route::patch('/departments/{id}/restore',[DepartmentController::class,'restore']);
 
@@ -60,6 +67,7 @@ Route::middleware('auth:sanctum')->group(function(){
         Route::post('/deactivate/{id}',[AuthController::class,'deactivate']);
 
         Route::get('/employees', [EmployeeController::class, 'index']);
+        Route::get('/employees/options', [EmployeeController::class, 'options']);
         Route::apiResource('projects',ProjectController::class);
         Route::patch('projects/{id}/restore', [ProjectController::class, 'restore']);
 

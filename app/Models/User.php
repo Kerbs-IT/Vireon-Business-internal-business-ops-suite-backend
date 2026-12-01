@@ -77,4 +77,19 @@ class User extends Authenticatable
        
         return Auth::user()->role->name === 'manager' ? true : false;
     }
+
+    // for filters
+    // Employee.php
+    public function scopeFilter($query, array $filters)
+    {
+        return $query
+            ->when($filters['department'] ?? null, fn($q, $v) => $q->where('department_id', $v))
+            ->when($filters['status'] ?? null, fn($q, $v) => $q->where('status', $v))
+            ->when($filters['search'] ?? null, function ($q, $v) {
+                $q->where(fn($q) => $q
+                    ->where('first_name', 'like', "%$v%")
+                    ->orWhere('last_name', 'like', "%$v%")
+                    ->orWhere('email', 'like', "%$v%"));
+            });
+    }
 }
