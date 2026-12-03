@@ -68,6 +68,10 @@ class ProjectController extends Controller
 
             $perPage = min((int) $request->input('per_page', 9), 100);
             $projects = Projects::with('members')
+                -> withCount([
+                    'tasks as total_tasks',
+                    'tasks as completed_tasks' => fn ($q) => $q -> where('status','done')
+                ])
                 // manager: only their own projects (unchanged)
                 ->when($user->role_id == 2, fn($q) => $q->where('created_by', $user->id))
                 ->when($user->role_id == 3, fn($q) => $q->whereHas('members', fn($m) => $m->where('project_members.user_id', $user->id)))
@@ -147,7 +151,11 @@ class ProjectController extends Controller
     public function show($id)
     {
         try {
-            $project = Projects::with('members')->where('id', $id)->firstOrFail();
+            $project = Projects::with('members')
+                ->withCount([
+                    'tasks as total_tasks',
+                    'tasks as completed_tasks' => fn($q) => $q->where('status', 'done')
+                ])->where('id', $id)->firstOrFail();
 
             return response()->json($project, 200);
         } catch (Exception $e) {
