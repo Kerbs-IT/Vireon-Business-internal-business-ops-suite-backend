@@ -49,4 +49,16 @@ class Projects extends Model
     public function tasks(){
         return $this-> hasMany(Tasks::class,'project_id');
     }
+
+    public function manager()
+    {
+        return $this->belongsTo(User::class, 'created_by');
+    }
+
+    public function isAccessibleBy(User $user): bool
+    {
+        return $user->role_id == 1
+            || $this->created_by == $user->id
+            || $this->members()->whereKey($user->id)->exists();
+    }
 }

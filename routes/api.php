@@ -133,6 +133,24 @@ Route::middleware('auth:sanctum')->group(function(){
     Route::post('/leave-requests', [LeaveRequestController::class, 'store']);
     Route::middleware('auth')->get('/ai/weekly-summary', [AIController::class, 'weeklySummary']);
     Route::middleware(['auth', 'throttle:20,1'])->post('/ai/query', [AIController::class, 'query']);
+
+    // notifcaitons
+    Route::get('/notifications', fn(Request $r) => [
+        'items'        => $r->user()->notifications()->latest()->limit(20)->get(),
+        'unread_count' => $r->user()->unreadNotifications()->count(),
+    ]);
+
+    Route::patch('/notifications/{id}/read', function (Request $r, string $id) {
+        $r->user()->notifications()->findOrFail($id)->markAsRead();
+        return response()->noContent();
+    });
+
+    Route::patch('/notifications/read-all', function (Request $r) {
+        $r->user()->unreadNotifications()->update(['read_at' => now()]);
+
+        return response()->noContent();
+    });
+    
 });
 
 Route::post('/login',[AuthController::class,'login']);
