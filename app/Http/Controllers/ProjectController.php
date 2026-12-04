@@ -5,11 +5,16 @@ namespace App\Http\Controllers;
 use App\Http\Requests\ProjectRequest;
 use App\Models\Project_members;
 use App\Models\Projects;
+use App\Models\User;
+use App\Notifications\AddedToProject;
+use App\Notifications\RemovedFromProject;
 use Exception;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Notification;
+use Throwable;
 
 use function Illuminate\Support\now;
 
@@ -105,26 +110,22 @@ class ProjectController extends Controller
      */
     public function store(ProjectRequest $request)
     {
-        //
-        $user = Auth::user();
+        $user = $request->user();
 
-        if($user->role_id === 3){
-            return response()->json(['message' => 'You are not authorize to create a project'],403);
+        if ($user->role_id === 3) {
+            return response()->json(['message' => 'You are not authorized to create a project.'], 403);
         }
 
-        try{
-
-            $project = DB::transaction(function () use ($request) {
-                $data = $request->safe()->except('members');
-
+        try {
+            $project = DB::transaction(function () use ($request, $user) {
                 $project = Projects::create([
-                    ...$data,
+                    ...$request->safe()->except('members'),
                     'start_date' => now(),
-                    'created_by' => $request->user()->id,
+                    'created_by' => $user->id,
                 ]);
 
                 $memberIds = collect($request->validated('members'))
-                    ->push($request->user()->id)
+                    ->push($user->id)
                     ->unique()
                     ->values();
 
@@ -132,42 +133,47 @@ class ProjectController extends Controller
 
                 return $project;
             });
+        } catch (Throwable $e) {
+            report($e); // logs the real error
 
-            return response()->json([
-                'message' => 'Project created successfully.',
-                'data'    => $project->load('members:id,first_name,last_name,position'),
-            ], 201);
-
-            return response() -> json(['message' => 'Successfully created a new project'],200);
-        }catch(Exception $e){
-                return response()->json(['message' => $e->getMessage()?? 'Error occured: unable to create a project'],403);
+            return response()->json(['message' => 'Unable to create the project.'], 500);
         }
-        
+
+        // notify everyone except the creator
+        $recipients = $project->members()->whereKeyNot($user->id)->get();
+
+        rescue(fn() => Notification::send($recipients, new AddedToProject($project)));
+
+        return response()->json([
+            'message' => 'Project created successfully.',
+            'data'    => $project->load('members:id,first_name,last_name,position'),
+        ], 201);
     }
 
     /**
      * Display the specified resource.
      */
-    public function show($id)
+    public function show(Request $request, $id)
     {
-        try {
-            $project = Projects::with('members')
-                ->withCount([
-                    'tasks as total_tasks',
-                    'tasks as completed_tasks' => fn($q) => $q->where('status', 'done')
-                ])->where('id', $id)->firstOrFail();
+        $project = Projects::with('members')
+            ->withCount([
+                'tasks as total_tasks',
+                'tasks as completed_tasks' => fn($q) => $q->where('status', 'done'),
+            ])
+            ->findOrFail($id); // 404 if it doesn't exist
 
-            return response()->json($project, 200);
-        } catch (Exception $e) {
-            return response()->json(['message' => $e->getMessage() ?? 'Unable to get the project details'], 403);
+        if (! $project->isAccessibleBy($request->user())) {
+            return response()->json(['message' => 'You are not part of this project.'], 403);
         }
+
+        return response()->json($project, 200);
     }
 
     /**
      * Update the specified resource in storage.
      */
-   
 
+   
     public function update(ProjectRequest $request, Projects $project)
     {
         try {
@@ -180,24 +186,52 @@ class ProjectController extends Controller
                 ], 403);
             }
 
-            DB::transaction(function () use ($request, $project) {
-                // members goes to the pivot table, everything else to the project
+            $changes = DB::transaction(function () use ($request, $project) {
                 $project->update($request->safe()->except('members'));
 
-                // adds newly checked members, removes unchecked ones
+                // leave members alone if the request didn't include them
+                if (! $request->has('members')) {
+                    return ['attached' => [], 'detached' => []];
+                }
+
+                // 1. who is in the project now (before changing anything)
+                $oldIds = $project->members()->pluck('users.id')->map(fn($id) => (int) $id);
+
+                // 2. who should be in it after the update
+                $newIds = collect($request->validated('members'))
+                    ->push($project->created_by)
+                    ->map(fn($id) => (int) $id)
+                    ->unique()
+                    ->values();
+
+                // 3. replace the members, as you did before
                 $project->members()->detach();
-                $project->members()->attach($request->validated('members'));
+                $project->members()->attach($newIds->all());
+
+                // 4. the difference is what we notify about
+                return [
+                    'attached' => $newIds->diff($oldIds)->values()->all(),
+                    'detached' => $oldIds->diff($newIds)->values()->all(),
+                ];
             });
 
-            return response()->json([
-                'message' => 'Project updated successfully.',
-                'data'    => $project->fresh()->load('members:id,first_name,last_name,position'),
-            ], 200);
+            
         } catch (\Throwable $e) {
             Log::error('Update project failed: ' . $e->getMessage());
 
             return response()->json(['message' => 'Unable to update the project.'], 500);
         }
+
+        // don't notify the person making the edit
+        $added = User::whereKey($changes['attached'])->whereKeyNot($user->id)->get();
+        $removed = User::whereKey($changes['detached'])->whereKeyNot($user->id)->get();
+        rescue(fn() => Notification::send($added, new AddedToProject($project)));
+        rescue(fn() => Notification::send($removed, new RemovedFromProject($project)));
+
+        return response()->json([
+            'message' => 'Project updated successfully.',
+            'data'    => $project->fresh()->load('members:id,first_name,last_name,position'),
+        ], 200);
     }
 
     /**
